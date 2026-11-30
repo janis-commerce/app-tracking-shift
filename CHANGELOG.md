@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Slack notification when a new version is published, using the organization reusable workflow
+
 ## [2.4.1] 2026-09-10
 
 ### Fixed
