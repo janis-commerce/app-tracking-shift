@@ -195,13 +195,15 @@ Main class for shift and work log operations.
 
 - Opens a new work log
 - Parameters: `{ referenceId, name, type, suggestedTime? }`
+- Sends an `activityId` that identifies the work log in Staff. If another work log is in progress, it is closed first with the same rules as `finishWorkLog`
 - Returns: `Promise<string>` - Work log ID
 
 **`finishWorkLog(workLog)`**
 
-- Finishes the current work log
-- Parameters: `{ referenceId }`
-- Returns: `Promise<string>` - Work log ID
+- Finishes the work log in progress
+- Parameters: `{ referenceId, endDate? }`. `referenceId` must match the work log in progress; any other field is ignored
+- The closing is built from the work log in progress: it sends its `activityId`, `startDate` and `endDate`. A work log recovered from Staff without `activityId` is closed with `endDate` only
+- Returns: `Promise<string>` - ID of the work log in progress
 
 **`getWorkLogs(shiftId?)`**
 

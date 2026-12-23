@@ -864,6 +864,7 @@ describe('Shift', () => {
 
 			expect(mockCrashlytics.log).toHaveBeenCalledWith('openWorkLog:', mockParams);
 			expect(OfflineData.save).toHaveBeenCalledWith(mockFormattedId, {
+				activityId: mockFormattedId,
 				referenceId: mockParams.referenceId,
 				shiftId: mockShiftId,
 				startDate: expectedISO,
@@ -922,6 +923,7 @@ describe('Shift', () => {
 				endDate: mockDate.toISOString(),
 			});
 			expect(OfflineData.save).toHaveBeenNthCalledWith(2, expect.any(String), {
+				activityId: 'ref-456-mock-random-id',
 				referenceId: mockParams.referenceId,
 				shiftId: mockShiftId,
 				startDate: mockDate.toISOString(),
@@ -1038,6 +1040,7 @@ describe('Shift', () => {
 
 			await expect(Shift.openWorkLog(mockParams)).rejects.toThrow('API Error');
 			expect(OfflineData.save).toHaveBeenCalledWith(mockFormattedId, {
+				activityId: mockFormattedId,
 				referenceId: mockParams.referenceId,
 				shiftId: mockShiftId,
 				startDate: isoStartDate,
@@ -1124,6 +1127,7 @@ describe('Shift', () => {
 
 			await expect(Shift.openWorkLog(mockParams)).rejects.toThrow('Network Error');
 			expect(OfflineData.save).toHaveBeenCalledWith(mockFormattedId, {
+				activityId: mockFormattedId,
 				referenceId: mockParams.referenceId,
 				shiftId: mockShiftId,
 				startDate: isoStartDate,
@@ -1152,6 +1156,7 @@ describe('Shift', () => {
 
 			await expect(Shift.openWorkLog(mockParams)).rejects.toThrow('Network Error');
 			expect(OfflineData.save).toHaveBeenCalledWith(mockFormattedId, {
+				activityId: mockFormattedId,
 				referenceId: mockParams.referenceId,
 				shiftId: 'shift-old',
 				startDate: isoStartDate,
@@ -2096,6 +2101,25 @@ describe('Shift', () => {
 					shiftStartDate,
 				})
 			).toEqual([records[2], records[3], records[4]]);
+		});
+
+		it('filterShiftWorkLogs discards a complete record started before the shift, even if it ended after', () => {
+			const records = [
+				{
+					storageId: 'a',
+					shiftId: 'shift-1',
+					startDate: '2026-07-08T20:05:00.000Z',
+					endDate: '2026-07-08T20:13:58.103Z',
+				},
+			];
+
+			expect(
+				RealShiftWorklogs.filterShiftWorkLogs({
+					workLogs: records,
+					shiftId: 'shift-1',
+					shiftStartDate: '2026-07-08T20:07:20.433Z',
+				})
+			).toEqual([]);
 		});
 
 		it('filterShiftWorkLogs discards records with an invalid date', () => {
