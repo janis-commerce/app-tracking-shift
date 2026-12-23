@@ -1,4 +1,5 @@
 import {getInternetReachability} from '@janiscommerce/app-device-info';
+import {mockCrashlytics} from '../__mocks__';
 import StaffService from '../lib/StaffApiServices';
 import Storage from '../lib/db/StorageService';
 import OfflineData from '../lib/OfflineData';
@@ -57,6 +58,13 @@ const getMarkedIds = () =>
 		.map(({storageId}) => storageId);
 const getPendingIds = () => OfflineData.get().map(({storageId}) => storageId);
 const getSentWorkLogs = (callIndex) => StaffService.postWorklog.mock.calls[callIndex][0];
+const getSentRefIds = (callIndex) =>
+	getSentWorkLogs(callIndex).map(({workLogTypeRefId}) => workLogTypeRefId);
+
+const SET_ASIDE_ERROR_NAME =
+	'Work log set aside after being rejected twice in a row by staff service';
+const getSetAsideReports = () =>
+	mockCrashlytics.recordError.mock.calls.filter(([, name]) => name === SET_ASIDE_ERROR_NAME);
 
 describe('Shift: work logs rejected by staff', () => {
 	beforeEach(() => {
@@ -193,6 +201,129 @@ describe('Shift: work logs rejected by staff', () => {
 			).rejects.toThrow();
 
 			expect(OfflineData.get()).toEqual([pending('a')]);
+		});
+	});
+
+	describe('second rejection in a row', () => {
+		beforeEach(() => {
+			// Written straight into the storage: same state as after closing and reopening the app.
+			OfflineData.replaceAll([pending('a'), pending('b', {rejectedOnce: true}), pending('c')]);
+		});
+
+		it('should set the work log aside and send the rest in the same action', async () => {
+			StaffService.postWorklog.mockRejectedValueOnce(rejectItem(1));
+
+			await expect(Shift.sendPendingWorkLogs()).resolves.toBeNull();
+
+			expect(StaffService.postWorklog).toHaveBeenCalledTimes(2);
+			expect(getSentRefIds(1)).toEqual(['ref-a', 'ref-c']);
+			expect(OfflineData.hasData).toBe(false);
+		});
+
+		it('should report the work log set aside', async () => {
+			StaffService.postWorklog.mockRejectedValueOnce(rejectItem(1));
+
+			await Shift.sendPendingWorkLogs();
+
+			const staffMessage = 'The startDate of item 1 must be greater than the last work log endDate';
+
+			expect(mockCrashlytics.recordError).toHaveBeenCalledTimes(1);
+			expect(mockCrashlytics.recordError).toHaveBeenCalledWith(
+				new Error(staffMessage),
+				SET_ASIDE_ERROR_NAME,
+				{
+					activityId: 'b',
+					referenceId: 'ref-b',
+					startDate: START,
+					endDate: END,
+					shiftId: 'shift-1',
+					staffMessage,
+				}
+			);
+		});
+
+		it('should report empty values for the fields the work log does not have', async () => {
+			OfflineData.replaceAll([{storageId: 'b', referenceId: 'ref-b', rejectedOnce: true}]);
+			StaffService.postWorklog.mockRejectedValueOnce(rejectItem(0));
+
+			await Shift.sendPendingWorkLogs();
+
+			const [[, , attributes]] = getSetAsideReports();
+
+			expect(attributes).toMatchObject({startDate: '', endDate: '', shiftId: ''});
+		});
+
+		it('should include the new work log when sending the rest', async () => {
+			StaffService.postWorklog.mockRejectedValueOnce(rejectItem(1));
+
+			const workLogId = await Shift.openWorkLog({
+				referenceId: PICKING_REF_ID,
+				startDate: NEXT_START,
+			});
+
+			expect(getSentRefIds(1)).toEqual(['ref-a', 'ref-c', PICKING_REF_ID]);
+			expect(workLogId).toBe(Shift.getCurrentWorkLog().id);
+			expect(OfflineData.hasData).toBe(false);
+		});
+
+		it('should mark another work log rejected in the second delivery', async () => {
+			StaffService.postWorklog
+				.mockRejectedValueOnce(rejectItem(1))
+				.mockRejectedValueOnce(rejectItem(1));
+
+			await expect(Shift.sendPendingWorkLogs()).rejects.toThrow('The startDate of item 1');
+
+			expect(StaffService.postWorklog).toHaveBeenCalledTimes(2);
+			expect(getPendingIds()).toEqual(['a', 'c']);
+			expect(getMarkedIds()).toEqual(['c']);
+		});
+
+		it('should set aside only one work log per action', async () => {
+			OfflineData.save('c', {rejectedOnce: true});
+			StaffService.postWorklog
+				.mockRejectedValueOnce(rejectItem(1))
+				.mockRejectedValueOnce(rejectItem(1));
+
+			await expect(Shift.sendPendingWorkLogs()).rejects.toThrow('The startDate of item 1');
+
+			expect(StaffService.postWorklog).toHaveBeenCalledTimes(2);
+			expect(getPendingIds()).toEqual(['a', 'c']);
+			expect(getMarkedIds()).toEqual(['c']);
+			expect(getSetAsideReports()).toHaveLength(1);
+		});
+
+		it('should keep the rest pending when the connection fails in the second delivery', async () => {
+			StaffService.postWorklog
+				.mockRejectedValueOnce(rejectItem(1))
+				.mockRejectedValueOnce(networkError);
+
+			await expect(Shift.sendPendingWorkLogs()).rejects.toThrow('Network Error');
+
+			expect(getPendingIds()).toEqual(['a', 'c']);
+			expect(getMarkedIds()).toEqual([]);
+		});
+
+		it('should finish without another delivery when it was the only pending work log', async () => {
+			OfflineData.replaceAll([pending('b', {rejectedOnce: true})]);
+			StaffService.postWorklog.mockRejectedValueOnce(rejectItem(0));
+
+			await expect(Shift.sendPendingWorkLogs()).resolves.toBeNull();
+
+			expect(StaffService.postWorklog).toHaveBeenCalledTimes(1);
+			expect(OfflineData.hasData).toBe(false);
+		});
+
+		it('should set aside an opening and still send its closing', async () => {
+			OfflineData.deleteAll();
+			getInternetReachability.mockResolvedValueOnce(false);
+			const id = await Shift.openWorkLog({referenceId: PICKING_REF_ID, startDate: START});
+			OfflineData.save(id, {rejectedOnce: true});
+			StaffService.postWorklog.mockRejectedValueOnce(rejectItem(0));
+
+			await Shift.finishWorkLog({id, referenceId: PICKING_REF_ID, endDate: END});
+
+			expect(getSentWorkLogs(1)).toEqual([{workLogTypeRefId: PICKING_REF_ID, endDate: END}]);
+			expect(OfflineData.hasData).toBe(false);
 		});
 	});
 });
