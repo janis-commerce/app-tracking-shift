@@ -241,6 +241,10 @@ describe('Shift: work logs rejected by staff', () => {
 				{
 					activityId: 'b',
 					referenceId: 'ref-b',
+					id: '',
+					type: '',
+					name: '',
+					text: '',
 					startDate: START,
 					endDate: END,
 					shiftId: 'shift-1',
