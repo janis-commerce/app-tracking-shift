@@ -88,6 +88,21 @@ describe('Shift: work logs rejected by staff', () => {
 		getInternetReachability.mockResolvedValue(true);
 	});
 
+	it('should keep the shift paused when it is reopened while opening a pause', async () => {
+		Shift.data = {
+			...Shift.data,
+			dateToClose: '2026-01-10T17:00:00.000Z',
+			dateMaxToClose: '2999-01-01T00:00:00.000Z',
+		};
+		StaffService.openShift.mockResolvedValueOnce({result: {id: 'shift-1'}});
+		StaffService.postWorklog.mockRejectedValueOnce(apiError('No opened shift found for user 1'));
+
+		await Shift.openWorkLog({referenceId: PAUSE_REF_ID, startDate: START});
+
+		expect(StaffService.openShift).toHaveBeenCalledTimes(1);
+		expect(Shift.status).toBe('paused');
+	});
+
 	describe('first rejection', () => {
 		beforeEach(() => {
 			OfflineData.replaceAll([pending('a'), pending('b'), pending('c')]);
@@ -245,6 +260,10 @@ describe('Shift: work logs rejected by staff', () => {
 					type: '',
 					name: '',
 					text: '',
+					description: '',
+					suggestedTime: '',
+					suggestedFinishDate: '',
+					isInternal: '',
 					startDate: START,
 					endDate: END,
 					shiftId: 'shift-1',
@@ -298,6 +317,19 @@ describe('Shift: work logs rejected by staff', () => {
 			expect(StaffService.postWorklog).toHaveBeenCalledTimes(2);
 			expect(getPendingIds()).toEqual(['a', 'c']);
 			expect(getMarkedIds()).toEqual(['c']);
+		});
+
+		it('should mark the new work log rejected in the second delivery', async () => {
+			OfflineData.replaceAll([pending('a'), pending('b', {rejectedOnce: true})]);
+			StaffService.postWorklog
+				.mockRejectedValueOnce(rejectItem(1))
+				.mockRejectedValueOnce(rejectItem(1));
+
+			await expect(
+				Shift.openWorkLog({referenceId: PAUSE_REF_ID, startDate: NEXT_START})
+			).rejects.toThrow('The startDate of item 1');
+
+			expect(getMarkedIds()).toEqual([Shift.getCurrentWorkLog().id]);
 		});
 
 		it('should set aside only one work log per action', async () => {
