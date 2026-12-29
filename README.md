@@ -217,6 +217,7 @@ Main class for shift and work log operations.
 **`sendPendingWorkLogs()`**
 
 - Sends pending offline work logs
+- Avoid calling it while an activity is in progress: if the activity is closed during the request, that closing can be lost
 - Returns: `Promise<null>`
 
 **`deleteShiftRegisters()`**
@@ -270,6 +271,7 @@ The library automatically handles offline scenarios:
 2. **Automatic Sync**: Pending work logs are automatically synced when connection is restored
 3. **Data Persistence**: Uses MMKV for fast and reliable local storage
 4. **Error Recovery**: Graceful error handling for network issues
+5. **Rejected Work Logs**: A work log rejected twice in a row by the Staff MS is removed from the pending list and reported to Crashlytics, and the rest is sent in the same action, so a single invalid record does not block the others. Connection failures, dates in the future and errors that do not point to a specific work log do not count as rejections: those work logs stay pending
 
 ## Error Handling
 
